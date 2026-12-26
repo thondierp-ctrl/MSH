@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func menu() -> NSMenu {
         let m = NSMenu()
-        m.addItem(withTitle: "Làm mới", action: #selector(refresh), keyEquivalent: "").target = self
+        m.addItem(withTitle: "Làm mới", action: #selector(refreshNow), keyEquivalent: "").target = self
         let login = m.addItem(withTitle: "Mở khi đăng nhập", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func refresh() { model.refresh() }
+    @objc private func refreshNow() { model.refresh(force: true) }
     @objc private func screensChanged() {
         container.userDragged = false
         place()

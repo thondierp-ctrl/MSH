@@ -10,14 +10,16 @@ final class UsageModel: ObservableObject {
     private let client = LimitsClient()
     private var nextLimits = Date.distantPast
     private var fetching = false
+    private var rateLimited = false
 
-    /// Gọi từ main thread. Log quét mỗi lần gọi; % limit tối đa 5 phút một lần.
-    func refresh() {
+    /// Gọi từ main thread. Log quét mỗi lần gọi; % limit 5 phút một lần, hoặc ngay khi force
+    /// (trừ lúc API đang giới hạn tần suất).
+    func refresh(force: Bool = false) {
         queue.async {
             let s = self.scanner.scan()
             DispatchQueue.main.async { if self.summary != s { self.summary = s } }
         }
-        guard !fetching, Date() >= nextLimits else { return }
+        guard !fetching, Date() >= nextLimits || (force && !rateLimited) else { return }
         fetching = true
         DispatchQueue.global(qos: .utility).async {
             self.client.fetch { result in
@@ -27,9 +29,11 @@ final class UsageModel: ObservableObject {
                     case .ok(let w):
                         self.limits = w
                         self.limitsError = nil
+                        self.rateLimited = false
                         self.nextLimits = Date().addingTimeInterval(300)
                     case .failed(let msg, let wait):
                         self.limitsError = msg
+                        self.rateLimited = wait != nil
                         self.nextLimits = Date().addingTimeInterval(wait ?? 300)
                     }
                 }
