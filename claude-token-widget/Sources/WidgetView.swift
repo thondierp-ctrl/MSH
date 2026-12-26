@@ -43,10 +43,13 @@ final class UsageModel: ObservableObject {
 }
 
 struct WidgetView: View {
-    static let size = CGSize(width: 344, height: 344)
+    static let width: CGFloat = 344
+    static let maxModelRows = 5
     private static let accent = Color(red: 0.85, green: 0.47, blue: 0.34)
 
     @ObservedObject var model: UsageModel
+    /// Báo chiều cao thật của nội dung để cửa sổ co giãn theo.
+    var onHeight: (CGFloat) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -62,13 +65,19 @@ struct WidgetView: View {
             } else {
                 Text("Đang đọc log…").foregroundColor(.secondary)
             }
-            Spacer(minLength: 0)
         }
         .font(.system(size: 12))
         .padding(18)
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .frame(width: Self.width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Color(nsColor: .textBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { onHeight(g.size.height) }
+                .onChange(of: g.size.height) { onHeight($0) }
+        })
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: limit
@@ -147,12 +156,9 @@ struct WidgetView: View {
         return n == 1 ? "CN" : "T\(n)"
     }
 
-    /// Số dòng theo chỗ còn lại dưới phần limit; model thừa gộp vào "Khác".
+    /// Model thừa gộp vào "Khác".
     private func modelTable(_ all: [ModelUsage]) -> some View {
-        let bars = min(model.limits.count, 3)
-        let hasText = bars == 0 || model.limitsError != nil
-        let limitsHeight = bars * 33 + (hasText ? 23 : 0) - 8
-        let limit = (153 - limitsHeight) / 20
+        let limit = Self.maxModelRows
         var rows = all
         if all.count > limit {
             var other = ModelUsage(name: "Khác")
@@ -163,6 +169,15 @@ struct WidgetView: View {
             rows = Array(all[..<(limit - 1)]) + [other]
         }
         return VStack(spacing: 4) {
+            if !rows.isEmpty {
+                HStack {
+                    Text("Token theo model")
+                    Spacer()
+                    Text("Hôm nay").frame(width: 70, alignment: .trailing)
+                    Text("7 ngày").frame(width: 70, alignment: .trailing)
+                }
+                .font(.system(size: 11)).foregroundColor(.secondary)
+            }
             ForEach(rows, id: \.name) { m in
                 HStack {
                     Text(m.name).lineLimit(1)

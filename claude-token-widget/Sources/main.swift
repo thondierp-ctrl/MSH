@@ -21,12 +21,12 @@ final class WidgetContainer: NSView {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = UsageModel()
     private var panel: NSPanel!
-    private let container = WidgetContainer(frame: NSRect(origin: .zero, size: WidgetView.size))
+    private let container = WidgetContainer(frame: NSRect(x: 0, y: 0, width: WidgetView.width, height: 344))
     private var timer: Timer?
-    private let originKey = "widgetOrigin"
+    private let topLeftKey = "widgetTopLeft"
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        let rect = NSRect(origin: .zero, size: WidgetView.size)
+        let rect = container.frame
         panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         // Ngay trên icon desktop, dưới mọi cửa sổ ứng dụng.
@@ -39,8 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
 
         container.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
-        let host = NSHostingView(rootView: WidgetView(model: model))
+        let view = WidgetView(model: model) { [weak self] h in
+            // Đợi SwiftUI layout xong rồi mới đổi cỡ cửa sổ.
+            DispatchQueue.main.async { self?.resize(height: h) }
+        }
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
         host.frame = rect
+        host.autoresizingMask = [.width, .height]
         container.addSubview(host)
         panel.contentView = container
 
@@ -62,23 +68,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Vị trí đã lưu nếu còn nằm trên một màn hình, không thì góc trên bên phải.
+    /// Lưu góc trên bên trái vì chiều cao thay đổi theo nội dung.
     private func place() {
-        if let s = UserDefaults.standard.string(forKey: originKey) {
-            let r = NSRect(origin: NSPointFromString(s), size: WidgetView.size)
+        let size = panel.frame.size
+        let saved = UserDefaults.standard
+        if let old = saved.string(forKey: "widgetOrigin") {     // bản cũ: góc dưới, cao cố định 344
+            let p = NSPointFromString(old)
+            saved.set(NSStringFromPoint(NSPoint(x: p.x, y: p.y + 344)), forKey: topLeftKey)
+            saved.removeObject(forKey: "widgetOrigin")
+        }
+        if let s = saved.string(forKey: topLeftKey) {
+            let p = NSPointFromString(s)
+            let r = NSRect(x: p.x, y: p.y - size.height, width: size.width, height: size.height)
             if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(r.insetBy(dx: 60, dy: 60)) }) {
-                panel.setFrameOrigin(r.origin)
+                panel.setFrameTopLeftPoint(p)
                 return
             }
         }
         guard let v = NSScreen.main?.visibleFrame else { return }
-        panel.setFrameOrigin(NSPoint(x: v.maxX - WidgetView.size.width - 24,
-                                     y: v.maxY - WidgetView.size.height - 24))
+        panel.setFrameTopLeftPoint(NSPoint(x: v.maxX - size.width - 24, y: v.maxY - 24))
+    }
+
+    /// Giữ nguyên mép trên.
+    private func resize(height: CGFloat) {
+        let h = height.rounded(.up)
+        var f = panel.frame
+        guard h > 0, h != f.height else { return }
+        f.origin.y = f.maxY - h
+        f.size.height = h
+        panel.setFrame(f, display: true)
     }
 
     func windowDidMove(_ note: Notification) {
         // Chỉ lưu khi người dùng kéo, không lưu khi macOS tự dời lúc đổi màn hình.
         if container.userDragged {
-            UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: originKey)
+            let f = panel.frame
+            UserDefaults.standard.set(NSStringFromPoint(NSPoint(x: f.minX, y: f.maxY)), forKey: topLeftKey)
         }
     }
 
