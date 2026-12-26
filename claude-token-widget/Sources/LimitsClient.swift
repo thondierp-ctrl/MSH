@@ -7,18 +7,25 @@ enum LimitsResult {
 
 /// Token đăng nhập chỉ nằm trong bộ nhớ, chỉ gửi tới api.anthropic.com.
 /// Không tự refresh token: làm vậy sẽ xoay refresh token và đăng xuất Claude Code.
+/// Khi hết hạn thì gọi chính Claude Code CLI để nó tự làm mới.
 final class LimitsClient {
     private let session = URLSession(configuration: .ephemeral)
+    private var nextRenewal = Date.distantPast
 
     /// Chặn (đọc Keychain), gọi từ background queue.
     func fetch(completion: @escaping (LimitsResult) -> Void) {
-        let c: Credentials
+        var c: Credentials
         switch readCredentials() {
         case .found(let v): c = v
         case .missing(let why): return completion(.failed(why, retryAfter: nil))
         }
-        if let e = c.expiresAt, e <= Date() {
-            return completion(.failed("Đăng nhập hết hạn, mở Claude Code để làm mới", retryAfter: nil))
+        if c.isExpired, Date() >= nextRenewal {
+            nextRenewal = Date().addingTimeInterval(900)
+            renewLogin()
+            if case .found(let v) = readCredentials() { c = v }
+        }
+        if c.isExpired {
+            return completion(.failed("Đăng nhập hết hạn, chạy claude trong Terminal", retryAfter: nil))
         }
         var r = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!, timeoutInterval: 20)
         r.setValue("Bearer " + c.token, forHTTPHeaderField: "Authorization")
@@ -40,6 +47,21 @@ final class LimitsClient {
                 completion(.failed("API lỗi \(http.statusCode)", retryAfter: nil))
             }
         }.resume()
+    }
+
+    /// "/usage" là lệnh cục bộ: không gọi model, không tốn token. Qua zsh -lic để có PATH của người dùng.
+    private func renewLogin() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = ["-lic", "exec claude -p /usage --safe-mode --no-session-persistence"]
+        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
+        guard (try? p.run()) != nil else { return }
+        if done.wait(timeout: .now() + 60) == .timedOut { p.terminate() }
     }
 
     private enum Login {

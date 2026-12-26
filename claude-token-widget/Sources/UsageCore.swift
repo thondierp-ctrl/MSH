@@ -191,6 +191,7 @@ func parseLimits(_ data: Data) -> [LimitWindow]? {
 struct Credentials: Equatable {
     let token: String
     let expiresAt: Date?
+    var isExpired: Bool { expiresAt.map { $0 <= Date() } ?? false }
 
     init?(json: Data) {
         guard let o = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any],
