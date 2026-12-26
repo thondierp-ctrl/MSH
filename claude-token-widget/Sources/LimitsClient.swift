@@ -12,8 +12,10 @@ final class LimitsClient {
 
     /// Chặn (đọc Keychain), gọi từ background queue.
     func fetch(completion: @escaping (LimitsResult) -> Void) {
-        guard let c = readCredentials() else {
-            return completion(.failed("Không đọc được đăng nhập Claude Code", retryAfter: nil))
+        let c: Credentials
+        switch readCredentials() {
+        case .found(let v): c = v
+        case .missing(let why): return completion(.failed(why, retryAfter: nil))
         }
         if let e = c.expiresAt, e <= Date() {
             return completion(.failed("Đăng nhập hết hạn, mở Claude Code để làm mới", retryAfter: nil))
@@ -40,20 +42,43 @@ final class LimitsClient {
         }.resume()
     }
 
-    private func readCredentials() -> Credentials? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        p.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        if (try? p.run()) != nil {
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            if p.terminationStatus == 0, let c = Credentials(json: data) { return c }
+    private enum Login {
+        case found(Credentials)
+        case missing(String)
+    }
+
+    /// Tên mục Keychain có thể kèm hậu tố (khi đặt CLAUDE_CONFIG_DIR): thử tên chuẩn trước, rồi các tên còn lại.
+    private func readCredentials() -> Login {
+        let standard = "Claude Code-credentials"
+        // dump-keychain không có -d: chỉ liệt kê thuộc tính, không đọc mật khẩu.
+        let listed = keychainServices(in: security(["dump-keychain"]).output, prefix: standard)
+        var found: [Credentials] = []
+        var problem: String?
+        for name in [standard] + listed.filter({ $0 != standard }) {
+            let r = security(["find-generic-password", "-s", name, "-w"])
+            if let c = Credentials(json: r.output) { found.append(c) }
+            else if r.status == 0 { problem = "Mục Keychain không có đăng nhập claude.ai" }
+            else if r.status != 44 { problem = "Keychain từ chối (mã \(r.status))" }   // 44: không có mục
         }
         let file = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/.credentials.json")
-        return (try? Data(contentsOf: file)).flatMap(Credentials.init(json:))
+        if let c = (try? Data(contentsOf: file)).flatMap(Credentials.init(json:)) { found.append(c) }
+
+        let newest = found.max { ($0.expiresAt ?? .distantPast) < ($1.expiresAt ?? .distantPast) }
+        if let c = newest { return .found(c) }
+        return .missing(problem ?? "chưa đăng nhập Claude Code CLI")
+    }
+
+    private func security(_ arguments: [String]) -> (status: Int32, output: Data) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        p.arguments = arguments
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return (-1, Data()) }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, data)
     }
 }

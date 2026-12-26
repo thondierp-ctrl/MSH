@@ -59,6 +59,16 @@ check(parseLimits(Data("{}".utf8)) == nil, true, "limit rỗng")
 let c = Credentials(json: Data(#"{"claudeAiOauth":{"accessToken":"x","expiresAt":1798274274000}}"#.utf8))
 check(c?.expiresAt, Date(timeIntervalSince1970: 1798274274), "expiresAt ms")
 
+let dump = """
+    "svce"<blob>="Claude Code-credentials"
+    "svce"<blob>="Claude Code-credentials-1a2b3c4d"
+    "svce"<blob>="Claude Code-credentials"
+    "svce"<blob>="Safari"
+    "svce"<blob>=<NULL>
+"""
+check(keychainServices(in: Data(dump.utf8), prefix: "Claude Code-credentials"),
+      ["Claude Code-credentials", "Claude Code-credentials-1a2b3c4d"], "tên mục Keychain")
+
 try FileManager.default.removeItem(at: dir)
 if CommandLine.arguments.contains("--real") {
     let t0 = Date()

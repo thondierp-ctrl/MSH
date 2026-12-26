@@ -200,3 +200,15 @@ struct Credentials: Equatable {
         expiresAt = (c["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
     }
 }
+
+/// Lấy tên service từ output của `security dump-keychain`: `"svce"<blob>="tên"`
+func keychainServices(in dump: Data, prefix: String) -> [String] {
+    let marker = "\"svce\"<blob>=\""
+    var names: [String] = []
+    for line in String(decoding: dump, as: UTF8.self).split(separator: "\n") {
+        guard let r = line.range(of: marker), line.hasSuffix("\"") else { continue }
+        let name = String(line[r.upperBound...].dropLast())
+        if name.hasPrefix(prefix), !names.contains(name) { names.append(name) }
+    }
+    return names
+}

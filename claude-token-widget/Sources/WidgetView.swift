@@ -143,17 +143,20 @@ struct WidgetView: View {
         return n == 1 ? "CN" : "T\(n)"
     }
 
-    /// Tối đa 3 dòng (2 khi có hàng limit thứ ba hoặc dòng lỗi); phần còn lại gộp vào "Khác".
+    /// Số dòng theo chỗ còn lại dưới phần limit; model thừa gộp vào "Khác".
     private func modelTable(_ all: [ModelUsage]) -> some View {
-        let max = model.limits.count >= 3 || (model.limitsError != nil && !model.limits.isEmpty) ? 2 : 3
+        let bars = min(model.limits.count, 3)
+        let hasText = bars == 0 || model.limitsError != nil
+        let limitsHeight = bars * 33 + (hasText ? 23 : 0) - 8
+        let limit = (153 - limitsHeight) / 20
         var rows = all
-        if all.count > max {
+        if all.count > limit {
             var other = ModelUsage(name: "Khác")
-            for m in all[(max - 1)...] {
+            for m in all[(limit - 1)...] {
                 other.today += m.today
                 other.week += m.week
             }
-            rows = Array(all[..<(max - 1)]) + [other]
+            rows = Array(all[..<(limit - 1)]) + [other]
         }
         return VStack(spacing: 4) {
             ForEach(rows, id: \.name) { m in
