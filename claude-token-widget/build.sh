@@ -30,9 +30,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 codesign --force --sign - "$APP"
 
+# Chờ bản cũ thoát hẳn, nếu không `open` báo lỗi -600.
 pkill -x ClaudeToken || true
+for _ in {1..20}; do pgrep -x ClaudeToken >/dev/null || break; sleep 0.25; done
 mkdir -p "$HOME/Applications"
 rm -rf "$HOME/Applications/Claude Token.app"
 cp -R "$APP" "$HOME/Applications/"
-open "$HOME/Applications/Claude Token.app"
+for i in {1..5}; do
+  sleep 1
+  if open "$HOME/Applications/Claude Token.app"; then break; fi
+  if [ "$i" = 5 ]; then echo "Đã cài nhưng chưa mở được, hãy mở tay trong ~/Applications" >&2; exit 1; fi
+done
 echo "Đã cài: ~/Applications/Claude Token.app"
